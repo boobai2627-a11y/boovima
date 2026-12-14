@@ -7,6 +7,7 @@ import type {
   PlaceResult,
 } from '../types/business';
 import {
+  buildOpenStreetMapUrl,
   calculateDistanceMeters,
   formatTravelDuration,
 } from '../utils/distance';
@@ -204,12 +205,6 @@ function buildOpeningStatus(place: GooglePlaceNew): OpeningStatus {
   };
 }
 
-function buildDirectionsUrl(lat: number, lon: number, placeId: string): string {
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-    `${lat},${lon}`,
-  )}&destination_place_id=${encodeURIComponent(placeId)}`;
-}
-
 export async function fetchNearbyPlaces(params: {
   lat: number;
   lon: number;
@@ -368,9 +363,8 @@ export async function fetchNearbyPlaces(params: {
           takeaway: null,
           delivery: null,
           sourceUrl:
-            item.googleMapsUri ||
-            `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(item.id)}`,
-          googleMapsUrl: buildDirectionsUrl(pLat, pLon, item.id),
+            buildOpenStreetMapUrl(pLat, pLon),
+          openStreetMapUrl: buildOpenStreetMapUrl(pLat, pLon),
         };
       });
 

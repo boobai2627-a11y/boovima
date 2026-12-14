@@ -51,6 +51,6 @@ export function formatTravelDuration(totalSeconds: number): string {
   return minutes > 0 ? `${hours} hr ${minutes} min` : `${hours} hr`;
 }
 
-export function buildGoogleMapsDirectionsUrl(lat: number, lon: number): string {
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lon}`)}`;
+export function buildOpenStreetMapUrl(lat: number, lon: number): string {
+  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
 }

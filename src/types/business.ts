@@ -28,6 +28,22 @@ export interface LocationPoint {
   accuracyMeters?: number;
 }
 
+export interface SavedMapLocation {
+  id: string;
+  title: string;
+  description: string;
+  lat: number;
+  lon: number;
+  categoryId: BusinessCategoryId;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SavedMapLocationInput = Omit<
+  SavedMapLocation,
+  'id' | 'createdAt' | 'updatedAt'
+>;
+
 export interface LocationSuggestion {
   placeId: string;
   lat: number;
@@ -75,7 +91,7 @@ export interface PlaceResult {
   takeaway: string | null;
   delivery: string | null;
   sourceUrl: string;
-  googleMapsUrl: string;
+  openStreetMapUrl?: string;
 }
 
 export interface RecentSearch {

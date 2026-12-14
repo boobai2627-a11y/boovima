@@ -23,7 +23,7 @@ import { useState } from 'react';
 import { getCategoryDef } from '../config/categories';
 import { buildPlacePhotoUrl } from '../services/googlePlaces';
 import type { BusinessCategoryId, PlaceResult } from '../types/business';
-import { formatDistance } from '../utils/distance';
+import { buildOpenStreetMapUrl, formatDistance } from '../utils/distance';
 import type { ResultsViewMode } from './FilterBar';
 
 interface BusinessCardProps {
@@ -218,11 +218,14 @@ export function BusinessCard({
           </button>
 
           <a
-            href={place.googleMapsUrl}
+            href={
+              place.openStreetMapUrl ||
+              buildOpenStreetMapUrl(place.lat, place.lon)
+            }
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            aria-label={`Get Google Maps directions to ${place.name}`}
+            aria-label={`View ${place.name} on OpenStreetMap`}
             className="inline-flex h-7 items-center gap-1 rounded-full border border-[#32CD32] bg-[#32CD32] px-2.5 text-[11px] font-bold tabular-nums text-[#0B0B0C] shadow-[0_0_12px_rgba(50,205,50,0.3)] transition hover:brightness-110"
           >
             <Navigation className="h-3 w-3" />
@@ -383,12 +386,15 @@ export function BusinessCard({
               </button>
 
               <a
-                href={place.googleMapsUrl}
+                href={
+                  place.openStreetMapUrl ||
+                  buildOpenStreetMapUrl(place.lat, place.lon)
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                aria-label={`Get Google Maps directions to ${place.name}`}
-                title={`Directions (${formatDistance(place.distanceMeters)})`}
+                aria-label={`View ${place.name} on OpenStreetMap`}
+                title={`OpenStreetMap (${formatDistance(place.distanceMeters)})`}
                 className="inline-flex h-6 items-center gap-1 rounded-full border border-[#32CD32] bg-[#32CD32] px-2.5 text-[11px] font-bold tabular-nums text-[#0B0B0C] shadow-[0_0_12px_rgba(50,205,50,0.3)] transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-[#32CD32]/50"
               >
                 <Navigation className="h-3 w-3" aria-hidden="true" />

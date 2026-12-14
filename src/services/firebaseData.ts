@@ -31,6 +31,8 @@ import type {
   ChatMessage,
   PlaceResult,
   RecentSearch,
+  SavedMapLocation,
+  SavedMapLocationInput,
   ThemeMode,
 } from '../types/business';
 import {
@@ -297,6 +299,89 @@ export async function removeFavoriteFromFirestore(
 ): Promise<void> {
   const { db } = requireFirebase();
   await deleteDoc(doc(db, 'users', uid, 'favorites', placeId));
+}
+
+// ---------- Private saved map locations in Cloud Firestore ----------
+
+function validateSavedMapLocation(location: SavedMapLocationInput): void {
+  if (!location.title.trim() || location.title.trim().length > 100) {
+    throw new Error('Location title must be between 1 and 100 characters.');
+  }
+  if (location.description.length > 500) {
+    throw new Error('Location description cannot exceed 500 characters.');
+  }
+  if (
+    !Number.isFinite(location.lat) ||
+    location.lat < -90 ||
+    location.lat > 90 ||
+    !Number.isFinite(location.lon) ||
+    location.lon < -180 ||
+    location.lon > 180
+  ) {
+    throw new Error('Location coordinates are invalid.');
+  }
+}
+
+export function subscribeUserMapLocations(
+  uid: string,
+  onData: (items: SavedMapLocation[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const { db } = requireFirebase();
+  const q = query(
+    collection(db, 'users', uid, 'mapLocations'),
+    orderBy('updatedAt', 'desc'),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map(
+        (item) => ({ id: item.id, ...item.data() }) as SavedMapLocation,
+      );
+      onData(items);
+    },
+    onError,
+  );
+}
+
+export async function saveMapLocationToFirestore(
+  uid: string,
+  id: string,
+  location: SavedMapLocationInput,
+): Promise<void> {
+  validateSavedMapLocation(location);
+  const { db } = requireFirebase();
+  const now = Date.now();
+  await setDoc(doc(db, 'users', uid, 'mapLocations', id), {
+    ...location,
+    title: location.title.trim(),
+    description: location.description.trim(),
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function updateMapLocationInFirestore(
+  uid: string,
+  id: string,
+  location: SavedMapLocationInput,
+): Promise<void> {
+  validateSavedMapLocation(location);
+  const { db } = requireFirebase();
+  await updateDoc(doc(db, 'users', uid, 'mapLocations', id), {
+    ...location,
+    title: location.title.trim(),
+    description: location.description.trim(),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function removeMapLocationFromFirestore(
+  uid: string,
+  id: string,
+): Promise<void> {
+  const { db } = requireFirebase();
+  await deleteDoc(doc(db, 'users', uid, 'mapLocations', id));
 }
 
 // ---------- Recent Searches in Cloud Firestore ----------

@@ -12,7 +12,10 @@ import {
 import { useEffect, useState } from 'react';
 import { getCategoryDef } from '../config/categories';
 import type { PlaceResult, RecentSearch } from '../types/business';
-import { formatDistance } from '../utils/distance';
+import {
+  buildOpenStreetMapUrl,
+  formatDistance,
+} from '../utils/distance';
 
 interface SavedDrawerProps {
   isOpen: boolean;
@@ -168,13 +171,16 @@ export function SavedDrawer({
 
                       <div className="mt-2.5 flex items-center gap-1.5">
                         <a
-                          href={place.googleMapsUrl}
+                          href={
+                            place.openStreetMapUrl ||
+                            buildOpenStreetMapUrl(place.lat, place.lon)
+                          }
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-teal-600 dark:hover:bg-teal-500"
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
-                          <span>Directions</span>
+                          <span>OpenStreetMap</span>
                         </a>
                         <button
                           type="button"

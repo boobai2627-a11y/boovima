@@ -2,6 +2,14 @@ const parsedDefaultRadius = Number(import.meta.env.VITE_DEFAULT_RADIUS_METERS);
 
 export const ENV_CONFIG = {
   googleMapsApiKey: (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim(),
+  nominatimEndpoint:
+    (import.meta.env.VITE_NOMINATIM_ENDPOINT || '')
+    .trim()
+    .replace(/\/+$/, '') || 'https://nominatim.openstreetmap.org',
+  routingEndpoint:
+    (import.meta.env.VITE_ROUTING_ENDPOINT || '')
+      .trim()
+      .replace(/\/+$/, '') || 'https://router.project-osrm.org',
   defaultRadiusMeters:
     Number.isFinite(parsedDefaultRadius) && parsedDefaultRadius >= 200
       ? parsedDefaultRadius

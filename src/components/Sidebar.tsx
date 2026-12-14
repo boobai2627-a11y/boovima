@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Heart,
   History,
-  MapPin,
   MessageSquareText,
   Navigation,
   Settings,
@@ -59,18 +58,15 @@ export function Sidebar({
       {/* Top: Brand + Nav */}
       <div className="space-y-6">
         {/* Brand */}
-        <div className="flex items-center gap-3 px-1">
-          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#32CD32] text-[#0B0B0C] shadow-[0_0_22px_rgba(50,205,50,0.45)]">
-            <MapPin className="h-5 w-5 fill-[#0B0B0C]/15 stroke-[2.4]" />
+        <div className="px-0.5">
+          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-black px-2.5 py-2 shadow-sm dark:border-zinc-800/80">
+            <img
+              src="/nearme-logo.png"
+              alt="NearMe AI Assistant"
+              className="mx-auto h-[72px] w-full object-contain"
+            />
           </div>
-          <div className="min-w-0 leading-tight">
-            <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              NearMe
-            </h1>
-            <p className="truncate text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
-              Discover. Explore. Experience.
-            </p>
-          </div>
+          <h1 className="sr-only">NearMe AI Assistant</h1>
         </div>
 
         {/* Navigation Links */}

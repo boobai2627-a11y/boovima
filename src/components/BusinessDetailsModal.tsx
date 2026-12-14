@@ -19,11 +19,10 @@ import { getCategoryDef } from '../config/categories';
 import {
   buildPlacePhotoUrl,
   fetchDrivingTravelTime,
-  fetchPlacePhotosById,
   type DrivingTravelInfo,
 } from '../services/googlePlaces';
-import type { LocationPoint, PlacePhoto, PlaceResult } from '../types/business';
-import { formatDistance } from '../utils/distance';
+import type { LocationPoint, PlaceResult } from '../types/business';
+import { buildOpenStreetMapUrl, formatDistance } from '../utils/distance';
 
 interface BusinessDetailsModalProps {
   place: PlaceResult | null;
@@ -51,10 +50,6 @@ export function BusinessDetailsModal({
   const [travelResult, setTravelResult] = useState<{
     placeId: string;
     info: DrivingTravelInfo | null;
-  } | null>(null);
-  const [fetchedPhotos, setFetchedPhotos] = useState<{
-    placeId: string;
-    photos: PlacePhoto[];
   } | null>(null);
 
   if ((place?.id ?? null) !== prevPlaceId) {
@@ -92,18 +87,6 @@ export function BusinessDetailsModal({
     };
   }, [place, centerLocation]);
 
-  useEffect(() => {
-    if (!place || (place.photos && place.photos.length > 0)) return;
-    const controller = new AbortController();
-    const targetId = place.id;
-    fetchPlacePhotosById(targetId, controller.signal).then((extraPhotos) => {
-      if (!controller.signal.aborted) {
-        setFetchedPhotos({ placeId: targetId, photos: extraPhotos });
-      }
-    });
-    return () => controller.abort();
-  }, [place]);
-
   const isLoadingTravel = Boolean(
     place && centerLocation && travelResult?.placeId !== place.id,
   );
@@ -118,12 +101,7 @@ export function BusinessDetailsModal({
   if (!place) return null;
 
   const category = getCategoryDef(place.categoryId);
-  const photos =
-    place.photos && place.photos.length > 0
-      ? place.photos
-      : fetchedPhotos?.placeId === place.id
-        ? fetchedPhotos.photos
-        : [];
+  const photos = place.photos ?? [];
   const hasPhotos = photos.length > 0;
   const safePhotoIndex = hasPhotos
     ? Math.min(activePhotoIndex, photos.length - 1)
@@ -270,7 +248,10 @@ export function BusinessDetailsModal({
                 No uploaded OpenStreetMap photo for this listing.
               </span>
               <a
-                href={place.sourceUrl}
+                href={
+                  place.openStreetMapUrl ||
+                  buildOpenStreetMapUrl(place.lat, place.lon)
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#32CD32] px-3 py-1 text-[11px] font-bold text-[#0B0B0C] transition hover:brightness-110"
@@ -513,13 +494,16 @@ export function BusinessDetailsModal({
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800">
           <a
-            href={place.googleMapsUrl}
+            href={
+              place.openStreetMapUrl ||
+              buildOpenStreetMapUrl(place.lat, place.lon)
+            }
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#32CD32] px-4 py-2 text-xs font-bold text-[#0B0B0C] shadow-[0_0_16px_rgba(50,205,50,0.3)] transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-[#32CD32]/45"
           >
             <ExternalLink className="h-4 w-4" />
-            <span>Google Maps Directions</span>
+            <span>OpenStreetMap</span>
           </a>
 
           <button
@@ -536,12 +520,15 @@ export function BusinessDetailsModal({
           </button>
 
           <a
-            href={place.sourceUrl}
+            href={
+              place.openStreetMapUrl ||
+              buildOpenStreetMapUrl(place.lat, place.lon)
+            }
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
-            Google Maps
+            OpenStreetMap
           </a>
         </div>
       </div>

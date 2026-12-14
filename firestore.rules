@@ -24,7 +24,11 @@ rules_version = '2';
 // 4. Subcollection: users/{uid}/chatMessages/{messageId}
 //    Fields: id, role ('user' | 'assistant'), text, timestamp, placesPreview, suggestions, isError
 //
-// 5. Collection: shares/{shareId}
+// 5. Subcollection: users/{uid}/mapLocations/{locationId}
+//    Fields: title, description, lat, lon, categoryId, createdAt, updatedAt
+//    Coordinates and records are private to the authenticated owner.
+//
+// 6. Collection: shares/{shareId}
 //    Fields:
 //      - ownerUid: string (required, immutable, == creator auth.uid)
 //      - ownerName: string (required, immutable, 1..80 chars)
@@ -102,6 +106,24 @@ service cloud.firestore {
         && isValidCoords(data.coords);
     }
 
+    function isValidMapLocation(data) {
+      return data.keys().hasOnly([
+          'title', 'description', 'lat', 'lon',
+          'categoryId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lon is number && data.lon >= -180 && data.lon <= 180
+        && data.categoryId in [
+          'all', 'restaurant', 'cafe', 'grocery', 'mobile', 'pharmacy',
+          'mall', 'hospital', 'school', 'college', 'railway', 'airport',
+          'temple', 'other'
+        ]
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
     function shareImmutableFieldsUnchanged() {
       return request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerName == resource.data.ownerName
@@ -150,6 +172,15 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
           && request.resource.data.timestamp is number;
+      }
+
+      match /mapLocations/{locationId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && isValidMapLocation(request.resource.data);
+        allow update: if isOwner(uid)
+          && isValidMapLocation(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
     }
 

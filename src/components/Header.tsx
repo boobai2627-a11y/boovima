@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   Bookmark,
-  Compass,
   Loader2,
   MapPin,
   Menu,
@@ -195,12 +194,13 @@ export function Header({
               <Menu className="h-4 w-4" />
             </button>
           )}
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#32CD32] text-[#0B0B0C] shadow-[0_0_16px_rgba(50,205,50,0.4)]">
-            <Compass className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
+          <div className="flex h-9 items-center overflow-hidden rounded-xl border border-slate-200/80 bg-black px-2 py-1 dark:border-zinc-800/80">
+            <img
+              src="/nearme-logo.png"
+              alt="NearMe AI Assistant"
+              className="h-7 w-auto object-contain"
+            />
           </div>
-          <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-            NearMe
-          </span>
         </div>
 
         {/* Pill Search Bar */}

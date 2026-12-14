@@ -11,7 +11,15 @@ import {
   RefreshCw,
   Square,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { BusinessCard } from './components/BusinessCard';
 import { BusinessDetailsModal } from './components/BusinessDetailsModal';
 import { ChatAssistant } from './components/ChatAssistant';
@@ -21,7 +29,6 @@ import {
   type ResultsViewMode,
 } from './components/FilterBar';
 import { Header } from './components/Header';
-import { MapView } from './components/MapView';
 import { SavedDrawer } from './components/SavedDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareLocationModal } from './components/ShareLocationModal';
@@ -39,6 +46,7 @@ import {
   ServiceRequestError,
 } from './services/googleGeocoding';
 import { fetchNearbyPlaces } from './services/googlePlaces';
+import { reverseNominatimLocation } from './services/nominatim';
 import { isFirebaseConfigured } from './config/firebase';
 import {
   acceptFirestoreInvite,
@@ -54,8 +62,10 @@ import {
   publishFirestoreLocation,
   registerWithFirebaseEmail,
   removeFavoriteFromFirestore,
+  removeMapLocationFromFirestore,
   saveChatMessageToFirestore,
   saveFavoriteToFirestore,
+  saveMapLocationToFirestore,
   saveRecentSearchToFirestore,
   saveUserPreferences,
   stopFirestoreShare,
@@ -63,7 +73,9 @@ import {
   subscribeToAuth,
   subscribeUserChatMessages,
   subscribeUserFavorites,
+  subscribeUserMapLocations,
   subscribeUserRecentSearches,
+  updateMapLocationInFirestore,
 } from './services/firebaseData';
 import {
   DURATION_OPTIONS,
@@ -81,6 +93,8 @@ import type {
   LocationSuggestion,
   PlaceResult,
   RecentSearch,
+  SavedMapLocation,
+  SavedMapLocationInput,
   SortOption,
   ThemeMode,
 } from './types/business';
@@ -98,6 +112,12 @@ import {
   saveRecentSearches,
   saveThemePreference,
 } from './utils/storage';
+
+const MapView = lazy(() =>
+  import('./components/MapView').then((module) => ({
+    default: module.MapView,
+  })),
+);
 
 type MobileViewTab = 'chat' | 'results' | 'map';
 type TabletLeftTab = 'chat' | 'results';
@@ -151,11 +171,12 @@ export function App() {
 
   const [isLocating, setIsLocating] = useState(false);
   const [liveLocationStatus, setLiveLocationStatus] =
-    useState<LiveLocationStatus>(() =>
-      typeof navigator !== 'undefined' && 'geolocation' in navigator
-        ? 'prompt'
-        : 'unavailable',
-    );
+    useState<LiveLocationStatus>(() => {
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+        return 'unavailable';
+      }
+      return loadLastLocation() ? 'dismissed' : 'prompt';
+    });
   const [liveLocationNotice, setLiveLocationNotice] = useState<string | null>(
     null,
   );
@@ -208,6 +229,18 @@ export function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [savedMapLocations, setSavedMapLocations] = useState<
+    SavedMapLocation[]
+  >([]);
+  const [mapLocationsOwnerId, setMapLocationsOwnerId] = useState<string | null>(
+    null,
+  );
+  const [mapLocationsError, setMapLocationsError] = useState<string | null>(
+    null,
+  );
+  const [mapLocationsErrorOwnerId, setMapLocationsErrorOwnerId] = useState<
+    string | null
+  >(null);
 
   const [remoteShare, setRemoteShare] = useState<RemoteShareSession | null>(null);
   const [remoteShareRole, setRemoteShareRole] = useState<'owner' | 'invitee' | null>(null);
@@ -228,6 +261,12 @@ export function App() {
 
   const [mobileTab, setMobileTab] = useState<MobileViewTab>('results');
   const [tabletLeftTab, setTabletLeftTab] = useState<TabletLeftTab>('results');
+  const [isWideMapViewport, setIsWideMapViewport] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(min-width: 768px)').matches,
+  );
 
   const searchAbortRef = useRef<AbortController | null>(null);
 
@@ -241,6 +280,15 @@ export function App() {
     }
     saveThemePreference(theme);
   }, [theme]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 768px)');
+    const updateViewport = (event: MediaQueryListEvent) => {
+      setIsWideMapViewport(event.matches);
+    };
+    media.addEventListener('change', updateViewport);
+    return () => media.removeEventListener('change', updateViewport);
+  }, []);
 
   const stopLiveSharing = useCallback(
     (reason: 'stopped' | 'expired' = 'stopped') => {
@@ -302,8 +350,36 @@ export function App() {
   useEffect(() => {
     return subscribeToAuth((user) => {
       setAuthUser(user);
+      setSavedMapLocations([]);
+      setMapLocationsOwnerId(null);
+      setMapLocationsError(null);
+      setMapLocationsErrorOwnerId(null);
     });
   }, []);
+
+  useEffect(() => {
+    if (!authUser || !isFirebaseConfigured()) {
+      return;
+    }
+
+    return subscribeUserMapLocations(
+      authUser.id,
+      (locations) => {
+        setSavedMapLocations(locations);
+        setMapLocationsOwnerId(authUser.id);
+        setMapLocationsError(null);
+        setMapLocationsErrorOwnerId(null);
+      },
+      (error) => {
+        setSavedMapLocations([]);
+        setMapLocationsOwnerId(authUser.id);
+        setMapLocationsError(
+          `Could not load your saved map locations: ${error.message}`,
+        );
+        setMapLocationsErrorOwnerId(authUser.id);
+      },
+    );
+  }, [authUser]);
 
   // Sync Favorites, Recent Searches, Chat History, and Preferences with Cloud Firestore when signed in
   useEffect(() => {
@@ -798,15 +874,6 @@ export function App() {
   );
 
   const getBrowserLocation = useCallback((): Promise<LocationPoint> => {
-    const readPosition = (highAccuracy: boolean, timeoutMs: number) =>
-      new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: highAccuracy,
-          timeout: timeoutMs,
-          maximumAge: 0,
-        });
-      });
-
     return (async () => {
       if (!('geolocation' in navigator)) {
         throw new Error(
@@ -816,25 +883,22 @@ export function App() {
 
       setIsLocating(true);
       try {
-        let position: GeolocationPosition;
-        try {
-          // Try GPS / Wi-Fi positioning first instead of stale ISP IP cache
-          position = await readPosition(true, 8000);
-        } catch (highErr) {
-          const code = (highErr as GeolocationPositionError | undefined)?.code;
-          if (code === 1) {
-            throw highErr;
-          }
-          // Fall back once to standard network location if high-accuracy times out
-          position = await readPosition(false, 10000);
-        }
+        const position = await new Promise<GeolocationPosition>(
+          (resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 20000,
+              maximumAge: 0,
+            });
+          },
+        );
 
         const accuracyMeters = Number.isFinite(position.coords.accuracy)
           ? Math.round(position.coords.accuracy)
           : undefined;
 
         try {
-          const point = await reverseGeocode(
+          const point = await reverseNominatimLocation(
             position.coords.latitude,
             position.coords.longitude,
           );
@@ -938,7 +1002,7 @@ export function App() {
   }, [executePlacesSearch]);
 
   const activateLiveLocation = useCallback(
-    async (opts?: { switchToResults?: boolean; autoTriggered?: boolean }) => {
+    async (opts?: { switchToResults?: boolean }): Promise<string | null> => {
       setErrorBanner(null);
       setLiveLocationNotice(null);
       setCoarseIpFallback(null);
@@ -952,12 +1016,11 @@ export function App() {
 
         if (isCoarseIp) {
           const accKm = ((point.accuracyMeters ?? 50000) / 1000).toFixed(1);
+          const notice = `Your browser returned an approximate location (±${accKm} km), not a precise GPS fix. Search your town for accurate nearby results.`;
           setCoarseIpFallback(point);
           setLiveLocationStatus('unavailable');
-          setLiveLocationNotice(
-            `Browser network/IP gave only a coarse ±${accKm} km estimate (${point.label}), not your real GPS. Search or keep your actual town (e.g. Othakuthirai, Gobichettipalayam).`,
-          );
-          return;
+          setLiveLocationNotice(notice);
+          return notice;
         }
 
         lastLiveCoordsRef.current = { lat: point.lat, lon: point.lon };
@@ -975,6 +1038,7 @@ export function App() {
           selectedCategoryRef.current,
           radiusMetersRef.current,
         );
+        return null;
       } catch (err) {
         const msg =
           err instanceof Error
@@ -983,61 +1047,29 @@ export function App() {
         const isDenied = /denied|blocked/i.test(msg);
         setLiveLocationStatus(isDenied ? 'denied' : 'unavailable');
         setLiveLocationNotice(msg);
+        return msg;
       }
     },
     [executePlacesSearch, getBrowserLocation, startLiveLocationWatch],
   );
 
-  // Restore last accurate/chosen location OR prompt live geolocation on initial load
+  // Restore a saved area; request device location only after the user asks.
   useEffect(() => {
     if (autoPromptedLocationRef.current) return;
-
-    let cancelled = false;
+    autoPromptedLocationRef.current = true;
     const savedLocation = loadLastLocation();
+    if (!savedLocation) return;
 
-    const timer = setTimeout(async () => {
-      if (cancelled || autoPromptedLocationRef.current) return;
-      autoPromptedLocationRef.current = true;
+    const timer = setTimeout(() => {
+      void executePlacesSearch(
+        savedLocation,
+        selectedCategoryRef.current,
+        radiusMetersRef.current,
+      ).catch(() => undefined);
+    }, 0);
 
-      if (savedLocation) {
-        // Restore saved area immediately; do not override it with coarse IP guesses on refresh
-        setLiveLocationStatus('dismissed');
-        void executePlacesSearch(
-          savedLocation,
-          selectedCategoryRef.current,
-          radiusMetersRef.current,
-        ).catch(() => undefined);
-        return;
-      }
-
-      if (!('geolocation' in navigator)) return;
-      if ('permissions' in navigator && navigator.permissions?.query) {
-        try {
-          const perm = await navigator.permissions.query({
-            name: 'geolocation',
-          });
-          if (cancelled) return;
-          if (perm.state === 'denied') {
-            setLiveLocationStatus('denied');
-            setLiveLocationNotice(
-              'Location permission is blocked in your browser. Allow location near the address bar or pick your town below.',
-            );
-            return;
-          }
-        } catch {
-          // Permissions API unavailable; fall through to geolocation request
-        }
-      }
-      if (!cancelled) {
-        void activateLiveLocation({ switchToResults: false, autoTriggered: true });
-      }
-    }, 150);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [activateLiveLocation, executePlacesSearch]);
+    return () => clearTimeout(timer);
+  }, [executePlacesSearch]);
 
   // Header: Select autocomplete suggestion
   const handleSelectSuggestion = async (suggestion: LocationSuggestion) => {
@@ -1120,7 +1152,42 @@ export function App() {
 
   // Header: Use My Location button
   const handleRequestGeolocation = async () => {
-    await activateLiveLocation({ switchToResults: true, autoTriggered: false });
+    await activateLiveLocation({ switchToResults: true });
+  };
+
+  const handleMapSearchLocation = async (location: LocationPoint) => {
+    stopLiveLocationWatch();
+    setLocationAlternatives([]);
+    saveLastLocation(location);
+    setActiveLocation(location);
+    await executePlacesSearch(location, selectedCategory, radiusMeters);
+  };
+
+  const handleSaveMapLocation = async (
+    location: SavedMapLocationInput,
+    existingId?: string,
+  ) => {
+    if (!authUser || !isFirebaseConfigured()) {
+      throw new Error('Sign in to save map locations to your account.');
+    }
+
+    if (existingId) {
+      await updateMapLocationInFirestore(authUser.id, existingId, location);
+      return;
+    }
+
+    const id =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    await saveMapLocationToFirestore(authUser.id, id, location);
+  };
+
+  const handleDeleteMapLocation = async (id: string) => {
+    if (!authUser || !isFirebaseConfigured()) {
+      throw new Error('Sign in to manage your saved map locations.');
+    }
+    await removeMapLocationFromFirestore(authUser.id, id);
   };
 
   // Header: Radius change
@@ -1752,9 +1819,9 @@ export function App() {
                   <Navigation className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
                 )}
 
-                <span className="truncate font-medium">
+                <span className="min-w-0 font-medium leading-4">
                   {isLowAccuracyIp && activeLocation
-                    ? `Network IP estimated ${activeLocation.label} (±${accuracyKm} km) — if you're in another town, search it above.`
+                    ? `Approximate browser location (±${accuracyKm} km). Search your town for accurate nearby results.`
                     : liveLocationStatus === 'active' && activeLocation
                       ? `Live Location ON — Showing real nearby places around ${activeLocation.label}`
                       : liveLocationStatus === 'locating'
@@ -1775,7 +1842,6 @@ export function App() {
                       onClick={() =>
                         void activateLiveLocation({
                           switchToResults: false,
-                          autoTriggered: false,
                         })
                       }
                       disabled={isLocating}
@@ -1798,11 +1864,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          const pt: LocationPoint = {
-                            ...coarseIpFallback,
-                            source: 'search',
-                            accuracyMeters: undefined,
-                          };
+                          const pt: LocationPoint = { ...coarseIpFallback };
                           setCoarseIpFallback(null);
                           setLiveLocationStatus('dismissed');
                           saveLastLocation(pt);
@@ -1815,7 +1877,7 @@ export function App() {
                         }}
                         className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300/80 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-amber-200 dark:hover:bg-white/[0.12]"
                       >
-                        Use {coarseIpFallback.label} anyway
+                        Use approximate area
                       </button>
                     )}
                     <button
@@ -1823,7 +1885,6 @@ export function App() {
                       onClick={() =>
                         void activateLiveLocation({
                           switchToResults: true,
-                          autoTriggered: false,
                         })
                       }
                       disabled={isLocating}
@@ -1929,35 +1990,65 @@ export function App() {
 
       {/* Main Workspace: Full-bleed Map on Desktop + Floating Category Strip & Glass Panel */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Interactive Google Map (Full-bleed behind floating panels on md+ desktop) */}
+        {/* Interactive map (full-bleed behind floating panels on desktop) */}
         <section
           aria-label="Interactive map"
           className={`${
             mobileTab === 'map' ? 'order-3 flex min-h-0 flex-1' : 'hidden'
           } overflow-hidden md:order-none md:absolute md:inset-0 md:z-0 md:flex`}
         >
-          <MapView
-            centerLocation={activeLocation}
-            radiusMeters={radiusMeters}
-            places={visiblePlaces}
-            selectedPlace={selectedPlace}
-            liveFriendLocation={
-              remoteShare?.status === 'accepted_active' && remoteShare.coords
-                ? {
-                    label:
-                      remoteShareRole === 'owner'
-                        ? remoteShare.acceptedInviteeName || 'Friend'
-                        : `${authUser?.name || 'You'} (shared)`,
-                    lat: remoteShare.coords.lat,
-                    lon: remoteShare.coords.lon,
-                    lastUpdatedAt: remoteShare.lastUpdatedAt,
-                  }
-                : null
-            }
-            theme={theme}
-            onSelectPlace={handleSelectPlace}
-            onOpenDetails={setDetailsPlace}
-          />
+          {(isWideMapViewport || mobileTab === 'map') && (
+            <Suspense
+              fallback={
+                <div className="flex h-full w-full items-center justify-center bg-slate-100 text-sm font-medium text-slate-600 dark:bg-slate-950 dark:text-slate-300">
+                  Loading interactive map…
+                </div>
+              }
+            >
+              <MapView
+              centerLocation={activeLocation}
+              radiusMeters={radiusMeters}
+              places={visiblePlaces}
+              selectedPlace={selectedPlace}
+              liveFriendLocation={
+                remoteShare?.status === 'accepted_active' && remoteShare.coords
+                  ? {
+                      label:
+                        remoteShareRole === 'owner'
+                          ? remoteShare.acceptedInviteeName || 'Friend'
+                          : `${authUser?.name || 'You'} (shared)`,
+                      lat: remoteShare.coords.lat,
+                      lon: remoteShare.coords.lon,
+                      lastUpdatedAt: remoteShare.lastUpdatedAt,
+                    }
+                  : null
+              }
+              savedLocations={
+                mapLocationsOwnerId === authUser?.id ? savedMapLocations : []
+              }
+              currentUserId={authUser?.id ?? null}
+              isLocating={isLocating}
+              mapLocationsError={
+                mapLocationsErrorOwnerId === authUser?.id
+                  ? mapLocationsError
+                  : null
+              }
+              theme={theme}
+              onSelectPlace={handleSelectPlace}
+              onOpenDetails={setDetailsPlace}
+              onSearchLocation={handleMapSearchLocation}
+              onRequestLocation={async () => {
+                const error = await activateLiveLocation({
+                  switchToResults: false,
+                });
+                if (error) throw new Error(error);
+              }}
+              onSaveLocation={handleSaveMapLocation}
+              onDeleteLocation={handleDeleteMapLocation}
+              onOpenAccount={() => setIsShareOpen(true)}
+              />
+            </Suspense>
+          )}
         </section>
 
         {/* Top Floating Category Pills Row + Mobile View Switcher */}
